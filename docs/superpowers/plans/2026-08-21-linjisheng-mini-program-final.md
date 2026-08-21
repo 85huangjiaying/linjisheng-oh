@@ -8,14 +8,18 @@
 
 **Tech Stack:** 微信小程序原生框架、TypeScript、Vitest、CloudBase 云函数（Node.js）、火山方舟 OpenAI 兼容 API、`wx.setStorageSync`。
 
+## Confirmed simplification (overrides earlier claim-confirmation wording)
+
+The user only uploads product images and expects automatic analysis and copy generation. Therefore image-visible claims automatically form the fact card; the UI must not expose accept/edit/delete claim controls. Claims whose source is `needs_confirmation` are excluded from the fact card and copy prompt, rather than being shown for user confirmation. The user only supplies the delivered price, low-price/quality positioning, and optional creative direction. Task 2 must implement `toUsableClaims`, not `toConfirmedClaims`; it returns only claims whose source is `image_visible`.
+
 ## Global Constraints
 
 - 小程序名为「林继生哦哦」，白底绿色主色，纵向卡片页面。
 - 首版只供个人使用：不做登录、支付、分享、社区、语音、联网搜索、库存同步或后台自动生成。
-- 正面、侧面、背面三张产品图必传；图片只用于当次分析，历史不保存图片。
+- 正面、侧面、背面三张产品图必传；图片只用于当次分析，历史不保存图片；只有图片明确可见的卖点自动进入事实卡。
 - API Key 仅存在云函数环境变量 `ARK_API_KEY`，不能进入任何小程序文件或日志。
 - 只有用户点击生成或单条重生成时可以调用模型。
-- 每组固定 8 条、每条 30–45 秒；仅使用图片可见或用户确认事实。
+- 每组固定 8 条、每条 30–45 秒；仅使用图片明确可见事实和用户填写的价格/定位/创意方向。
 - 未填真实截止时间和库存/名额时，禁止生成限时限量话术。
 - 达到配置的每日/月度调用上限时，后端拒绝新的生成请求。
 
