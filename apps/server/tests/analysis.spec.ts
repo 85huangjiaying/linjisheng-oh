@@ -48,7 +48,7 @@ describe("analyzeProduct", () => {
   it("sends three labeled images without an API key in messages", async () => {
     const ark = { complete: vi.fn().mockResolvedValue(JSON.stringify({ claims: [], retakeHints: [] })) };
     await analyzeProduct(threeViews, ark);
-    expect(ark.complete).toHaveBeenCalledWith(expect.stringContaining("正面"));
-    expect(ark.complete).toHaveBeenCalledWith(expect.not.stringMatching(/ARK_API_KEY|test-key|sk-/));
+    expect(ark.complete).toHaveBeenCalledWith(expect.stringContaining("正面"), expect.any(Array));
+    expect(ark.complete).toHaveBeenCalledWith(expect.not.stringMatching(/ARK_API_KEY|test-key|sk-/), expect.any(Array));
   });
 });

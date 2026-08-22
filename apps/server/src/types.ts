@@ -23,5 +23,5 @@ export type AnalyzeResponse = {
 };
 
 export type ArkClient = {
-  complete(prompt: string): Promise<string>;
+  complete(prompt: string, images?: UploadedImage[]): Promise<string>;
 };

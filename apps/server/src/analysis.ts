@@ -29,7 +29,7 @@ export async function analyzeProduct(
   views: ThreeViews,
   ark: ArkClient
 ): Promise<{ claims: VisibleClaim[]; retakeHints: string[] }> {
-  const parsed = modelResponseSchema.parse(JSON.parse(await ark.complete(buildPrompt(views))));
+  const parsed = modelResponseSchema.parse(JSON.parse(await ark.complete(buildPrompt(views), [views.front, views.side, views.back])));
   const claims = parsed.claims.flatMap((claim): VisibleClaim[] => {
     if (claim.source !== "image_visible" || !allowedCategories.has(claim.category as VisibleCategory)) return [];
     if (forbiddenWords.test(claim.text)) return [];
