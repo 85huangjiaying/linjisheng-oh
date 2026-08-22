@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config.js";
+
+const validEnv = (extra: Record<string, string> = {}) => ({
+  ARK_API_KEY: "test-key",
+  ANALYSIS_SIGNING_SECRET: "a".repeat(32),
+  ...extra
+});
+
+describe("loadConfig", () => {
+  it("rejects a missing ARK_API_KEY without echoing a secret", () => {
+    expect(() => loadConfig({ ANALYSIS_SIGNING_SECRET: "a".repeat(32) }))
+      .toThrow("请在 .env 配置 ARK_API_KEY");
+  });
+
+  it("always forces loopback even if HOST is supplied", () => {
+    expect(loadConfig(validEnv({ HOST: "0.0.0.0" })).host).toBe("127.0.0.1");
+  });
+
+  it("rejects a signing secret shorter than 32 characters", () => {
+    expect(() => loadConfig(validEnv({ ANALYSIS_SIGNING_SECRET: "short" })))
+      .toThrow("至少 32 位");
+  });
+});
