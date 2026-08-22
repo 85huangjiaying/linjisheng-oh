@@ -1,0 +1,54 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import multer from "multer";
+import { analyzeProduct } from "./analysis.js";
+import { AnalysisSessionStore } from "./analysis-session.js";
+import type { ArkClient, ThreeViews, ViewName } from "./types.js";
+
+const acceptedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 3 },
+  fileFilter: (_request, file, done) => done(null, acceptedMimeTypes.has(file.mimetype))
+});
+
+export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore };
+
+export function createApp({ ark, sessions }: AppDependencies) {
+  const app = express();
+  app.use(express.json({ limit: "100kb" }));
+
+  app.post("/api/analyze", upload.fields([{ name: "front", maxCount: 1 }, { name: "side", maxCount: 1 }, { name: "back", maxCount: 1 }]), async (req, res, next) => {
+    try {
+      const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+      const views = toThreeViews(files);
+      const result = await analyzeProduct(views, ark);
+      res.json({ analysisId: sessions.create(result.claims), ...result });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = error instanceof Error ? error.message : "请求暂时无法完成，请稍后重试";
+    if (error instanceof multer.MulterError) {
+      res.status(400).json({ code: "INVALID_IMAGE", message: "每张图片需小于 8MB，请重新选择正面、侧面、背面图片" });
+      return;
+    }
+    const status = /正面、侧面、背面|图片格式/.test(message) ? 400 : 502;
+    res.status(status).json({ code: status === 400 ? "INVALID_INPUT" : "ANALYSIS_FAILED", message });
+  });
+
+  return app;
+}
+
+function toThreeViews(files: Record<string, Express.Multer.File[]> | undefined): ThreeViews {
+  const names: ViewName[] = ["front", "side", "back"];
+  if (!files || Object.keys(files).length !== 3 || names.some((name) => files[name]?.length !== 1)) {
+    throw new Error("请上传正面、侧面、背面各一张产品图");
+  }
+  return Object.fromEntries(names.map((name) => {
+    const file = files[name][0];
+    if (!acceptedMimeTypes.has(file.mimetype)) throw new Error("图片格式仅支持 JPG、PNG、WebP");
+    return [name, { buffer: file.buffer, mimetype: file.mimetype }];
+  })) as ThreeViews;
+}
