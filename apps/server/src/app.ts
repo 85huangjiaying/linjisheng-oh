@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import multer from "multer";
 import { analyzeProduct } from "./analysis.js";
 import { AnalysisSessionStore } from "./analysis-session.js";
+import { generateScripts } from "./copy.js";
 import type { ArkClient, ThreeViews, ViewName } from "./types.js";
 
 const acceptedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -28,13 +29,30 @@ export function createApp({ ark, sessions }: AppDependencies) {
     }
   });
 
+  app.post("/api/generate", async (req, res, next) => {
+    try {
+      const { analysisId, price, positioning, creativeDirection } = req.body ?? {};
+      if (typeof analysisId !== "string") throw new Error("请先分析三张产品图");
+      if (positioning !== "low_price" && positioning !== "quality") throw new Error("请选择低价或品质定位");
+      const scripts = await generateScripts({
+        claims: sessions.read(analysisId),
+        price: Number(price),
+        positioning,
+        creativeDirection: typeof creativeDirection === "string" ? creativeDirection.slice(0, 80) : undefined
+      }, ark);
+      res.json({ scripts });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = error instanceof Error ? error.message : "请求暂时无法完成，请稍后重试";
     if (error instanceof multer.MulterError) {
       res.status(400).json({ code: "INVALID_IMAGE", message: "每张图片需小于 8MB，请重新选择正面、侧面、背面图片" });
       return;
     }
-    const status = /正面、侧面、背面|图片格式/.test(message) ? 400 : 502;
+    const status = /正面、侧面、背面|图片格式|分析已失效|请先分析|请选择|到手价|没有可用于文案/.test(message) ? 400 : 502;
     res.status(status).json({ code: status === 400 ? "INVALID_INPUT" : "ANALYSIS_FAILED", message });
   });
 
