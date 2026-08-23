@@ -10,7 +10,7 @@ export type LocalConfig = {
 };
 
 const DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1";
-const DEFAULT_VISION_MODEL = "qwen-vl-plus";
+const DEFAULT_VISION_MODEL = "qwen3-vl-30b-a3b-instruct";
 const DEFAULT_TEXT_MODEL = "qwen-plus";
 
 export function loadConfig(env: NodeJS.ProcessEnv): LocalConfig {

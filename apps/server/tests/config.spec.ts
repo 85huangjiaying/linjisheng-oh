@@ -22,6 +22,10 @@ describe("loadConfig", () => {
     expect(loadConfig(validEnv({ QWEN_ENABLE_LIVE_CALLS: "true" })).qwenLiveCallsEnabled).toBe(true);
   });
 
+  it("uses a visual model that is eligible for the free-tier stop mode", () => {
+    expect(loadConfig(validEnv()).qwenVisionModel).toBe("qwen3-vl-30b-a3b-instruct");
+  });
+
   it("rejects a signing secret shorter than 32 characters", () => {
     expect(() => loadConfig(validEnv({ ANALYSIS_SIGNING_SECRET: "short" })))
       .toThrow("至少 32 位");
