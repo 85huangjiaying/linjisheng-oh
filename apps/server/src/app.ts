@@ -1,0 +1,81 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import multer from "multer";
+import { analyzeProduct } from "./analysis.js";
+import { AnalysisSessionStore } from "./analysis-session.js";
+import { generateScripts } from "./copy.js";
+import { TextHistory } from "./history.js";
+import type { ArkClient, ThreeViews, ViewName } from "./types.js";
+
+const acceptedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 3 },
+  fileFilter: (_request, file, done) => done(null, acceptedMimeTypes.has(file.mimetype))
+});
+
+export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore; history?: TextHistory };
+
+export function createApp({ ark, sessions, history = new TextHistory() }: AppDependencies) {
+  const app = express();
+  app.use(express.json({ limit: "100kb" }));
+
+  app.post("/api/analyze", upload.fields([{ name: "front", maxCount: 1 }, { name: "side", maxCount: 1 }, { name: "back", maxCount: 1 }]), async (req, res, next) => {
+    try {
+      const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+      const views = toThreeViews(files);
+      const result = await analyzeProduct(views, ark);
+      res.json({ analysisId: sessions.create(result.claims), ...result });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/generate", async (req, res, next) => {
+    try {
+      const { analysisId, price, positioning, creativeDirection } = req.body ?? {};
+      if (typeof analysisId !== "string") throw new Error("请先分析三张产品图");
+      if (positioning !== "low_price" && positioning !== "quality") throw new Error("请选择低价或品质定位");
+      const scripts = await generateScripts({
+        claims: sessions.read(analysisId),
+        price: Number(price),
+        positioning,
+        creativeDirection: typeof creativeDirection === "string" ? creativeDirection.slice(0, 80) : undefined
+      }, ark);
+      res.json({ scripts });
+    } catch (error) {
+      next(error);
+    }
+  });
+  app.get("/api/history", (_req, res) => res.json({ entries: history.list() }));
+  app.post("/api/history", (req, res, next) => {
+    try { const { price, positioning, creativeDirection, claims, scripts } = req.body ?? {};
+      if (!Array.isArray(claims) || !Array.isArray(scripts) || (positioning !== "low_price" && positioning !== "quality")) throw new Error("历史内容无效");
+      res.status(201).json(history.save({ price: Number(price), positioning, creativeDirection: typeof creativeDirection === "string" ? creativeDirection : undefined, claims: claims.filter((x:unknown):x is string => typeof x === "string"), scripts }));
+    } catch(error){ next(error); }
+  });
+  app.delete("/api/history/:id", (req, res) => history.remove(req.params.id) ? res.status(204).end() : res.status(404).json({ message: "未找到这条历史" }));
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = error instanceof Error ? error.message : "请求暂时无法完成，请稍后重试";
+    if (error instanceof multer.MulterError) {
+      res.status(400).json({ code: "INVALID_IMAGE", message: "每张图片需小于 8MB，请重新选择正面、侧面、背面图片" });
+      return;
+    }
+    const status = /正面、侧面、背面|图片格式|分析已失效|请先分析|请选择|到手价|没有可用于文案/.test(message) ? 400 : 502;
+    res.status(status).json({ code: status === 400 ? "INVALID_INPUT" : "ANALYSIS_FAILED", message });
+  });
+
+  return app;
+}
+
+function toThreeViews(files: Record<string, Express.Multer.File[]> | undefined): ThreeViews {
+  const names: ViewName[] = ["front", "side", "back"];
+  if (!files || Object.keys(files).length !== 3 || names.some((name) => files[name]?.length !== 1)) {
+    throw new Error("请上传正面、侧面、背面各一张产品图");
+  }
+  return Object.fromEntries(names.map((name) => {
+    const file = files[name][0];
+    if (!acceptedMimeTypes.has(file.mimetype)) throw new Error("图片格式仅支持 JPG、PNG、WebP");
+    return [name, { buffer: file.buffer, mimetype: file.mimetype }];
+  })) as ThreeViews;
+}
