@@ -1,20 +1,20 @@
 export type LocalConfig = {
   host: "127.0.0.1";
   port: number;
-  arkApiKey: string;
-  arkBaseUrl: string;
-  arkVisionModel: string;
-  arkTextModel: string;
+  qwenApiKey: string;
+  qwenBaseUrl: string;
+  qwenVisionModel: string;
+  qwenTextModel: string;
   signingSecret: string;
 };
 
-const DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
-const DEFAULT_VISION_MODEL = "doubao-seed-1-6-vision-250815";
-const DEFAULT_TEXT_MODEL = "doubao-seed-2-1-turbo-250528";
+const DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+const DEFAULT_VISION_MODEL = "qwen-vl-plus";
+const DEFAULT_TEXT_MODEL = "qwen-plus";
 
 export function loadConfig(env: NodeJS.ProcessEnv): LocalConfig {
-  if (!env.ARK_API_KEY) {
-    throw new Error("请在 .env 配置 ARK_API_KEY");
+  if (!env.QWEN_API_KEY) {
+    throw new Error("请在 .env 配置 QWEN_API_KEY");
   }
 
   if (!env.ANALYSIS_SIGNING_SECRET || env.ANALYSIS_SIGNING_SECRET.length < 32) {
@@ -29,10 +29,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): LocalConfig {
   return {
     host: "127.0.0.1",
     port: parsedPort,
-    arkApiKey: env.ARK_API_KEY,
-    arkBaseUrl: env.ARK_BASE_URL ?? DEFAULT_BASE_URL,
-    arkVisionModel: env.ARK_VISION_MODEL ?? DEFAULT_VISION_MODEL,
-    arkTextModel: env.ARK_TEXT_MODEL ?? DEFAULT_TEXT_MODEL,
+    qwenApiKey: env.QWEN_API_KEY,
+    qwenBaseUrl: env.QWEN_BASE_URL ?? DEFAULT_BASE_URL,
+    qwenVisionModel: env.QWEN_VISION_MODEL ?? DEFAULT_VISION_MODEL,
+    qwenTextModel: env.QWEN_TEXT_MODEL ?? DEFAULT_TEXT_MODEL,
     signingSecret: env.ANALYSIS_SIGNING_SECRET
   };
 }

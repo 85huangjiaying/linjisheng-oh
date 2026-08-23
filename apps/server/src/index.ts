@@ -1,15 +1,15 @@
 import "dotenv/config";
-import { createArkClient } from "./ark-client.js";
+import { createQwenClient } from "./qwen-client.js";
 import { createApp } from "./app.js";
 import { AnalysisSessionStore } from "./analysis-session.js";
 import { loadConfig } from "./config.js";
 
 const config = loadConfig(process.env);
-const ark = createArkClient({
-  apiKey: config.arkApiKey,
-  baseUrl: config.arkBaseUrl,
-  visionModel: config.arkVisionModel,
-  textModel: config.arkTextModel
+const ark = createQwenClient({
+  apiKey: config.qwenApiKey,
+  baseUrl: config.qwenBaseUrl,
+  visionModel: config.qwenVisionModel,
+  textModel: config.qwenTextModel
 });
 const app = createApp({ ark, sessions: new AnalysisSessionStore(config.signingSecret) });
 
