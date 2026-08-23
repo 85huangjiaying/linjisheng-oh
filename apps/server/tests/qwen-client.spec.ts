@@ -45,3 +45,17 @@ it("stops on a Qwen network error instead of retrying", async () => {
   await expect(client.complete("x")).rejects.toThrow("千问网络暂不可用");
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("does not send a request while the paid-call safety switch is off", async () => {
+  const fetcher = vi.fn();
+  const client = createQwenClient({
+    apiKey: "test-key",
+    baseUrl: "https://example.test/compatible-mode/v1",
+    visionModel: "vision-model",
+    textModel: "text-model",
+    enabled: false
+  }, fetcher as typeof fetch);
+
+  await expect(client.complete("x")).rejects.toThrow("安全模式已关闭千问实时调用");
+  expect(fetcher).not.toHaveBeenCalled();
+});

@@ -9,7 +9,8 @@ const ark = createQwenClient({
   apiKey: config.qwenApiKey,
   baseUrl: config.qwenBaseUrl,
   visionModel: config.qwenVisionModel,
-  textModel: config.qwenTextModel
+  textModel: config.qwenTextModel,
+  enabled: config.qwenLiveCallsEnabled
 });
 const app = createApp({ ark, sessions: new AnalysisSessionStore(config.signingSecret) });
 

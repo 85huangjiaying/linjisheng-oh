@@ -17,6 +17,11 @@ describe("loadConfig", () => {
     expect(loadConfig(validEnv({ HOST: "0.0.0.0" })).host).toBe("127.0.0.1");
   });
 
+  it("keeps paid model calls disabled until explicitly enabled", () => {
+    expect(loadConfig(validEnv()).qwenLiveCallsEnabled).toBe(false);
+    expect(loadConfig(validEnv({ QWEN_ENABLE_LIVE_CALLS: "true" })).qwenLiveCallsEnabled).toBe(true);
+  });
+
   it("rejects a signing secret shorter than 32 characters", () => {
     expect(() => loadConfig(validEnv({ ANALYSIS_SIGNING_SECRET: "short" })))
       .toThrow("至少 32 位");

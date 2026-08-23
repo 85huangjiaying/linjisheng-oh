@@ -5,6 +5,7 @@ export type LocalConfig = {
   qwenBaseUrl: string;
   qwenVisionModel: string;
   qwenTextModel: string;
+  qwenLiveCallsEnabled: boolean;
   signingSecret: string;
 };
 
@@ -33,6 +34,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): LocalConfig {
     qwenBaseUrl: env.QWEN_BASE_URL ?? DEFAULT_BASE_URL,
     qwenVisionModel: env.QWEN_VISION_MODEL ?? DEFAULT_VISION_MODEL,
     qwenTextModel: env.QWEN_TEXT_MODEL ?? DEFAULT_TEXT_MODEL,
+    qwenLiveCallsEnabled: env.QWEN_ENABLE_LIVE_CALLS === "true",
     signingSecret: env.ANALYSIS_SIGNING_SECRET
   };
 }

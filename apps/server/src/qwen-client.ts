@@ -5,6 +5,7 @@ type QwenOptions = {
   baseUrl: string;
   visionModel: string;
   textModel: string;
+  enabled?: boolean;
 };
 
 function toImagePart(image: UploadedImage) {
@@ -17,6 +18,9 @@ function toImagePart(image: UploadedImage) {
 export function createQwenClient(options: QwenOptions, fetcher: typeof fetch = fetch): ArkClient {
   return {
     async complete(prompt: string, images: UploadedImage[] = []) {
+      if (options.enabled === false) {
+        throw new Error("安全模式已关闭千问实时调用；本次未发送图片或文字，也不会产生模型费用。");
+      }
       const content = [{ type: "text", text: prompt }, ...images.map(toImagePart)];
       let response: Response;
       try {
