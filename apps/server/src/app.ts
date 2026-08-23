@@ -3,6 +3,7 @@ import multer from "multer";
 import { analyzeProduct } from "./analysis.js";
 import { AnalysisSessionStore } from "./analysis-session.js";
 import { generateScripts } from "./copy.js";
+import { TextHistory } from "./history.js";
 import type { ArkClient, ThreeViews, ViewName } from "./types.js";
 
 const acceptedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -12,9 +13,9 @@ const upload = multer({
   fileFilter: (_request, file, done) => done(null, acceptedMimeTypes.has(file.mimetype))
 });
 
-export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore };
+export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore; history?: TextHistory };
 
-export function createApp({ ark, sessions }: AppDependencies) {
+export function createApp({ ark, sessions, history = new TextHistory() }: AppDependencies) {
   const app = express();
   app.use(express.json({ limit: "100kb" }));
 
@@ -45,6 +46,14 @@ export function createApp({ ark, sessions }: AppDependencies) {
       next(error);
     }
   });
+  app.get("/api/history", (_req, res) => res.json({ entries: history.list() }));
+  app.post("/api/history", (req, res, next) => {
+    try { const { price, positioning, creativeDirection, claims, scripts } = req.body ?? {};
+      if (!Array.isArray(claims) || !Array.isArray(scripts) || (positioning !== "low_price" && positioning !== "quality")) throw new Error("历史内容无效");
+      res.status(201).json(history.save({ price: Number(price), positioning, creativeDirection: typeof creativeDirection === "string" ? creativeDirection : undefined, claims: claims.filter((x:unknown):x is string => typeof x === "string"), scripts }));
+    } catch(error){ next(error); }
+  });
+  app.delete("/api/history/:id", (req, res) => history.remove(req.params.id) ? res.status(204).end() : res.status(404).json({ message: "未找到这条历史" }));
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = error instanceof Error ? error.message : "请求暂时无法完成，请稍后重试";
