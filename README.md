@@ -4,19 +4,51 @@
 
 ## 在线地址
 
-GitHub Pages: https://85huangjiaying.github.io/linjisheng-oh/
+- GitHub Pages：<https://85huangjiaying.github.io/linjisheng-oh/>
+- GitHub 公开仓库：<https://github.com/85huangjiaying/linjisheng-oh>
 
-静态页面部署在 GitHub Pages；图片分析与文案生成由 Cloudflare Worker 接口处理。模型 API Key 只保存在 Worker 环境变量中，不写入前端、仓库或工作流。
+## 当前线上架构
 
-## 后续更新
+| 部分 | 服务 | 部署方式 |
+| --- | --- | --- |
+| 网页前端 | React、TypeScript、Vite | GitHub Pages，由 `.github/workflows/pages.yml` 自动构建发布 |
+| 图片分析与文案 API | Node.js、Express、腾讯云 CloudBase HTTP 云函数 `linjisheng-api` | 通过 `cloudbaserc.json` 配置并单独部署 |
+| 大模型 | 千问视觉模型与文本模型 | API Key 保存在 CloudBase 服务端环境变量中，不进入前端、GitHub 仓库或 Pages 工作流 |
 
-向 `master` 分支推送提交后，GitHub Actions 会自动构建并发布网页。前端代码修改会更新 Pages 链接；后端 Worker 代码如有改动，还需要单独部署 Worker。
+GitHub Pages 构建时，工作流通过 `VITE_API_ORIGIN` 将网页指向 CloudBase HTTP API。当前线上前端和后端分开部署：网页改动由 GitHub Actions 发布；API 代码改动需要单独更新 CloudBase 云函数。
+
+仓库还保留了 `apps/worker` 和 `wrangler.jsonc` 作为 Cloudflare Workers 的备用部署方案。它们**不是当前 GitHub Pages 工作流使用的线上 API**；如切换到 Worker，需要先配置 Worker 密钥与环境变量，再同步更新前端 API 地址和部署流程。
+
+## 功能流程
+
+1. 上传产品正面、侧面、背面图；包装正反面可选。
+2. 分析刷头、刷毛、手柄等图片可见信息，并提取包装文字中可用于确认卖点的内容。
+3. 过滤无法确认的产品事实，再按低价或品质定位和创意方向生成 8 条口播。
+
+## 发布与更新
+
+### 网页前端
+
+向 `master` 分支推送提交后，GitHub Actions 会自动构建并发布 GitHub Pages。工作流文件：`.github/workflows/pages.yml`。
+
+### CloudBase API 后端
+
+后端代码更新后，在项目根目录构建并准备云函数，再使用 CloudBase CLI 更新函数代码：
+
+```powershell
+npm run prepare:cloudbase
+npx --yes --package @cloudbase/cli tcb fn code update linjisheng-api --dir ./cloudfunctions/linjisheng-api --deployMode zip -e linjisheng-test-d4f7yq2t23153dbb
+```
+
+API Key、分析签名密钥等敏感值通过 CloudBase 环境变量管理。请勿将真实密钥写入仓库、前端配置或 GitHub Actions 日志。
 
 ## 本地开发
 
 1. 安装 Node.js 20 或更新版本。
-2. 将 `.env.example` 复制为 `.env`，仅在本机填写 API Key 和签名密钥。
-3. 运行 `npm ci`，然后运行 `npm run dev`。
-4. 在浏览器打开终端显示的本机地址。
+2. 将 `.env.example` 复制为 `.env`，只在本机填写所需环境变量。
+3. 运行 `npm ci` 安装依赖。
+4. 运行 `npm run dev` 启动本地网页和 API 服务。
 
-仓库不包含 `.env`、真实 API Key 或本机临时文件。使用模型 API 是否产生费用取决于云端账户的额度和计费设置；请在服务控制台查看实际状态。
+项目包含 13 个测试文件、62 条自动化测试用例；使用 `npm test` 运行测试，使用 `npm run check` 执行 TypeScript 检查。
+
+模型服务的实际费用取决于服务商账户额度和计费配置，请在对应控制台核实；本仓库不会启用自动充值。

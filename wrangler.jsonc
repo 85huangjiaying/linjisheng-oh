@@ -1,3 +1,5 @@
+// Optional Cloudflare Workers deployment config. The current GitHub Pages
+// workflow points to the CloudBase API; this config is not used by that workflow.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "linjisheng-oh",

@@ -29,6 +29,7 @@ jobs:
         run: npm ci
       - name: Build website
         env:
+          # Production Pages frontend currently calls the Tencent CloudBase HTTP function.
           VITE_API_ORIGIN: https://linjisheng-test-d4f7yq2t23153dbb-1472795753.ap-shanghai.app.tcloudbase.com
         run: npm run build:web -- --base "/${{ github.event.repository.name }}/"
       - name: Upload Pages artifact
