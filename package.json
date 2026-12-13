@@ -13,6 +13,7 @@
     "build": "npm run build:web && npm run build:server",
     "build:web": "vite build --config apps/web/vite.config.ts",
     "build:server": "tsc -p apps/server/tsconfig.json",
+    "prepare:cloudbase": "npm run build:server && node scripts/prepare-cloudbase.mjs",
     "start": "node apps/server/dist/index.js",
     "test": "vitest run",
     "check": "tsc --noEmit -p apps/server/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json"

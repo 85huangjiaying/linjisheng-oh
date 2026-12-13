@@ -5,3 +5,8 @@ dist/
 .data/
 *.tsbuildinfo
 .worktrees/
+.wrangler/
+.superpowers/
+.tools/
+@AutomationLog.txt
+scripts/__pycache__/

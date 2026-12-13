@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "linjisheng-oh",
+  "main": "apps/worker/src/index.ts",
+  "compatibility_date": "2026-08-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "apps/web/dist",
+    "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "QWEN_ENABLE_LIVE_CALLS": "true",
+    "PUBLIC_SITE_ORIGIN": "https://85huangjiaying.github.io"
+  }
+}

@@ -7,13 +7,18 @@ export type UploadedImage = {
 
 export type ThreeViews = Record<ViewName, UploadedImage>;
 
-export type VisibleCategory = "shape" | "color" | "layout" | "surface";
+export type ProductImages = ThreeViews & {
+  packagingFront?: UploadedImage;
+  packagingBack?: UploadedImage;
+};
+
+export type VisibleCategory = "shape" | "color" | "layout" | "surface" | "feature";
 
 export type VisibleClaim = {
   id: string;
   text: string;
   category: VisibleCategory;
-  source: "image_visible";
+  source: "image_visible" | "image_text";
 };
 
 export type AnalyzeResponse = {

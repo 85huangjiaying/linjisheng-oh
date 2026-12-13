@@ -1,9 +1,16 @@
 import { z } from "zod";
 import type { ArkClient, VisibleClaim } from "./types.js";
 
-const angleNames = ["可见细节", "使用场景", "问题切入", "到手价", "品质定位", "送礼", "选择", "收束行动"] as const;
-const forbidden = /硅胶|材质|成分|软硬|柔软|细软|护龈|治疗|抑菌|认证|专利|进口|原产|销量|好评|第.?名|库存|名额|限时|截止|仅剩|对比|领先/g;
-const modelSchema = z.object({ scripts: z.array(z.object({ angle: z.string(), text: z.string().min(1) })) });
+const angleNames = ["新奇细节", "晨起清洁", "换新提醒", "实惠选择", "社交准备", "细节安心", "反差种草", "实在推荐"] as const;
+const forbidden = /硅胶|材质|成分|软硬|柔软|细软|护龈|治疗|抑菌|消毒|认证|专利|进口|原产|销量|好评|第.?名|库存|名额|限时|截止|仅剩|对比|领先|最好|最强|第一|百分百|百分之|保证|永久|绝对|全网|闭眼入|[一二两三四五六七八九十0-9]+[支把个套]|low_price|quality/g;
+const analysisWording = /图上能确认|镜头里能(?:看到|确认)|图片可见|包装(?:正面|背面)?图?(?:上)?(?:显示|写着|标注)/g;
+const modelScriptSchema = z.object({
+  angle: z.string(),
+  text: z.string().optional(),
+  content: z.string().optional(),
+  copy: z.string().optional()
+}).transform((script) => ({ ...script, text: script.text ?? script.content ?? script.copy ?? "" }));
+const modelSchema = z.object({ scripts: z.array(modelScriptSchema) });
 
 export type Script = { id: string; angle: string; durationSeconds: number; text: string };
 export type GenerateInput = {
@@ -13,33 +20,67 @@ export type GenerateInput = {
   creativeDirection?: string;
 };
 
+function selectNarrativeFacts(claims: VisibleClaim[]): string[] {
+  const productDetails = claims.filter((claim) =>
+    claim.category !== "color" && claim.category !== "surface" && !/^(礼盒装|卡装|袋装)$/.test(claim.text)
+  );
+  const structural = claims.filter((claim) => claim.category !== "color" && claim.category !== "surface");
+  return (productDetails.length >= 2 ? productDetails : structural.length >= 2 ? structural : claims).map((claim) => claim.text);
+}
+
 export async function generateScripts(input: GenerateInput, ark: ArkClient): Promise<Script[]> {
   if (!Number.isFinite(input.price) || input.price <= 0) throw new Error("到手价必须大于 0");
   if (input.claims.length === 0) throw new Error("没有可用于文案的图片可见事实，请重新拍摄产品图");
-  const facts = input.claims.map((claim) => claim.text);
+  const facts = selectNarrativeFacts(input.claims);
   const prompt = `只使用这些图片可见事实：${facts.join("；")}。到手价：${input.price}元。定位：${input.positioning}。` +
     `创意方向：${input.creativeDirection ?? "无"}。生成8条 JSON 文案，角度依次为：${angleNames.join("、")}。` +
-    "禁止材质、功效、认证、销量评价、比较、库存、限时限量等无依据内容。";
-  const parsed = modelSchema.parse(JSON.parse(await ark.complete(prompt)));
+    "每条写120到145个中文字符，约30到35秒；使用亲切第一人称种草口吻。8条围绕四种原创成交结构各做两条：新奇细节、换新提醒、社交准备、反差种草；每条的生活场景、开头、细节顺序和收尾必须不同。可以写晨起、饭后、出差、合租、闺蜜互相种草、定期更换等情境，但不得虚构我、家人或顾客的使用反馈。可以提醒按巴氏刷牙法刷牙，但不得称为消毒法，也不得承诺清洁、护龈或其他功效。价格仅作内部输入，不得出现“到手价”、金额或统一价格开头。不得照抄任何达人原句，不得出现“主播”一词。" +
+    "每条必须逐字引用至少三条图片可见事实，八条正文不得重复，不得使用未给定的产品事实；颜色和普通外观不作为凑字数内容，除非创意方向明确要求配色、送礼或分款。" +
+    "禁止材质、功效、认证、绝对化承诺、销量评价、比较、库存、限时限量等无依据内容。返回 JSON 对象或脚本数组。";
+  const raw = JSON.parse(await ark.complete(prompt));
+  const parsed = modelSchema.parse(Array.isArray(raw) ? { scripts: raw } : raw);
   if (parsed.scripts.length !== 8) throw new Error("模型未生成完整 8 条文案，请重试");
 
+  const usedTexts = new Set<string>();
   return angleNames.map((angle, index) => {
     const source = parsed.scripts[index]?.text ?? "";
-    const text = normalizeText(source, facts, input.price, angle, input.positioning, input.creativeDirection);
+    const fact = facts[index % facts.length];
+    let text = normalizeText(source, facts, fact, input.price, angle, input.positioning, input.creativeDirection);
+    if (usedTexts.has(text)) {
+      text = fallbackText(fact, input.price, angle, input.positioning, input.creativeDirection, facts);
+    }
+    usedTexts.add(text);
     return { id: `script-${index + 1}`, angle, text, durationSeconds: estimateSeconds(text) };
   });
 }
 
-function normalizeText(source: string, facts: string[], price: number, angle: string, positioning: GenerateInput["positioning"], creativeDirection?: string): string {
-  const safeFacts = facts.join("，");
-  const cleaned = source.replace(forbidden, "").replace(/\s+/g, " ").trim();
-  const allowedFactPresent = facts.some((fact) => cleaned.includes(fact));
-  const base = allowedFactPresent ? cleaned : `${safeFacts}，到手价${price}元。`;
-  const leading = positioning === "low_price" ? `到手价${price}元，` : `${facts[0]}，`;
-  const themed = angle === "送礼" && creativeDirection ? `${creativeDirection}场景下，${base}` : base;
-  return `${leading}${themed}`.replace(/(到手价\d+(?:\.\d+)?元，){2}/, `到手价${price}元，`);
+function normalizeText(source: string, facts: string[], fallbackFact: string, price: number, angle: string, positioning: GenerateInput["positioning"], creativeDirection?: string): string {
+  const cleaned = source.replace(forbidden, "").replace(analysisWording, "").replace(/到手价\s*\d+(?:\.\d+)?\s*元?[，。；、]?/g, "").replace(/定位\s*[:：]\s*(?=[，。；、]|$)/g, "").replace(/\s+/g, " ").trim();
+  const visibleFactCount = facts.filter((fact) => cleaned.includes(fact)).length;
+  const requiredFacts = Math.min(3, facts.length);
+  if (cleaned.length < 120 || cleaned.length > 155 || visibleFactCount < requiredFacts || !cleaned.includes("我")) return fallbackText(fallbackFact, price, angle, positioning, creativeDirection, facts);
+  return cleaned;
+}
+
+function fallbackText(fact: string, price: number, angle: string, positioning: GenerateInput["positioning"], creativeDirection?: string, facts: string[] = [fact]): string {
+  const scenes: Record<string, { hook: string; detailLead: string; reason: string; support: string; ending: string }> = {
+    "新奇细节": { hook: "我早上赶着出门时，最怕刷牙这件小事还要磨蹭", detailLead: "像这种每天都碰到的东西，细节我更愿意直接摊开说：", reason: "这些结构搭在一起，早上拿起来不会觉得手忙脚乱", support: "东西不一定要说得多厉害，早晚拿起来顺不顺手，自己最有感觉", ending: "每天顺手的小东西，选对细节才省心" },
+    "晨起清洁": { hook: "我早起收拾好再出门，会特别在意随手用的东西顺不顺手", detailLead: "这支我先注意到的是：", reason: "刷牙的几分钟里，刷头和手柄的配合会直接影响我拿着是否自然", support: "放在洗手台上天天都能碰到，简单、好拿、好操作才会让我愿意一直用", ending: "用起来舒服，才是我愿意一直留在洗手台上的原因" },
+    "换新提醒": { hook: "我定期换牙刷时，会顺手看看有没有更适合自己习惯的款", detailLead: "我会把这几个地方放在一起比较：", reason: "我平时刷牙会按巴氏刷牙法慢慢刷，所以握着顺不顺手对我很重要", support: "选牙刷不用把简单的事情搞复杂，自己手里拿着舒服，刷牙的过程自然就更愿意认真做", ending: "不用刻意追求复杂，合适自己的才容易坚持" },
+    "实惠选择": { hook: "我跟室友一起住过才知道，洗手台上的日用品越简单越要挑对", detailLead: "别看它是个小件，真正天天用到的是这些地方：", reason: "刷头、刷毛和手柄各有自己的作用，搭在一起才是日常顺不顺手", support: "尤其是早晚都要接触的牙刷，外观之外，手上和嘴里接触到的体验更不能忽略", ending: "把日常步骤做得轻松一点，我觉得就很值" },
+    "社交准备": { hook: "我和朋友约饭前，总会把洗漱这些小事收拾得利索一点", detailLead: "这一支从外形到手柄，我留意的是：", reason: "早上准备出门时，顺手的设计能少一点来回调整的感觉", support: "不是为了听别人夸什么，而是自己出门前把细节安排妥当，心里会更从容", ending: "细节合适，忙起来也不会觉得别扭" },
+    "细节安心": { hook: "我以前买牙刷总是随手拿，后来才发现刷头和手柄的感觉差很多", detailLead: "所以现在挑的时候，我会把产品本身拆开看：", reason: "刷头的轮廓、刷毛的排列和手柄的形状，都是握上手就能感受到的差别", support: "早晚这几分钟不用着急把话说满，关键是自己拿着、用着觉得自然舒服", ending: "这类每天两次都要碰到的东西，舒服自然比复杂更重要" },
+    "反差种草": { hook: "我闺蜜给我种草日用品时，最打动我的从来不是夸张的词", detailLead: "她跟我聊的也是这些实实在在的设计：", reason: "产品把刷头、刷毛和手柄做到位，日常用起来才不会只是看着好看", support: "真正会让人记住的，往往是每天用的时候不费劲，而不是听到一串漂亮形容词", ending: "像这种实用小物，聊到细节才是真的会种草" },
+    "实在推荐": { hook: "我给你说句实在的，牙刷不是贵一点就一定更适合", detailLead: "我更在意的是它实际做了哪些细节：", reason: "这些地方不是摆设，早晚刷牙时拿在手上、用在嘴里的感觉都会不一样", support: "日用品挑得再多，最后还是回到自己的刷牙习惯和手感上，别为了营销词给自己增加负担", ending: "把自己在意的几点对上，再决定要不要试就行" }
+  };
+  const start = Math.max(0, angleNames.indexOf(angle as typeof angleNames[number]));
+  const requiredFacts = Math.min(3, facts.length);
+  const details = Array.from({ length: requiredFacts }, (_, index) => facts[(start + index) % facts.length]).join("；");
+  const scene = scenes[angle] ?? scenes["可见细节"];
+  const theme = angle === "反差种草" && creativeDirection ? `放在${creativeDirection}这个时候，` : "";
+  return `${scene.hook}。${theme}${scene.detailLead}${details}。${scene.reason}。${scene.support}。${scene.ending}。`;
 }
 
 function estimateSeconds(text: string): number {
-  return Math.max(30, Math.min(45, Math.round(text.replace(/\s/g, "").length / 4.2)));
+  return Math.max(30, Math.min(35, Math.round(text.replace(/\s/g, "").length / 4.2)));
 }
