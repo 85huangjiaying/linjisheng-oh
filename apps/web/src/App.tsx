@@ -8,7 +8,7 @@ type Claim = { id: string; text: string; category: string; source: "image_visibl
 type Script = { id: string; angle: string; durationSeconds: number; text: string };
 
 export function resolveApiOrigin(configuredOrigin: string | undefined, _mobileRuntimeDomain?: string): string {
-  return configuredOrigin ?? "";
+  return configuredOrigin ?? "https://linjisheng-test-d4f7yq2t23153dbb-1472795753.ap-shanghai.app.tcloudbase.com";
 }
 
 function runtimeApiOrigin(): string {
