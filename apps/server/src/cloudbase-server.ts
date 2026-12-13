@@ -11,6 +11,10 @@ export function cloudbaseApiPrefix() { return ""; }
 
 export function startCloudbaseServer(env: NodeJS.ProcessEnv = process.env) {
   const config = loadConfig(env);
+  const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? "https://85huangjiaying.github.io,https://linjisheng-test-d4f7yq2t23153dbb-1472795753.tcloudbaseapp.com")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   const app = createApp({
     ark: createQwenClient({
       apiKey: config.qwenApiKey,
@@ -20,7 +24,9 @@ export function startCloudbaseServer(env: NodeJS.ProcessEnv = process.env) {
       enabled: config.qwenLiveCallsEnabled
     }),
     sessions: new AnalysisSessionStore(config.signingSecret),
-    apiPrefix: cloudbaseApiPrefix()
+    apiPrefix: cloudbaseApiPrefix(),
+    allowedOrigins,
+    stripOptionalApiPrefix: true
   });
   const { host, port } = cloudbaseListenOptions(env);
   return app.listen(port, host);

@@ -13,10 +13,28 @@ const upload = multer({
   fileFilter: (_request, file, done) => done(null, acceptedMimeTypes.has(file.mimetype))
 });
 
-export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore; history?: TextHistory; apiPrefix?: string };
+export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore; history?: TextHistory; apiPrefix?: string; allowedOrigins?: string[]; stripOptionalApiPrefix?: boolean };
 
-export function createApp({ ark, sessions, history = new TextHistory(), apiPrefix = "/api" }: AppDependencies) {
+export function createApp({ ark, sessions, history = new TextHistory(), apiPrefix = "/api", allowedOrigins = [], stripOptionalApiPrefix = false }: AppDependencies) {
   const app = express();
+  const origins = new Set(allowedOrigins);
+  app.use((req, res, next) => {
+    if (stripOptionalApiPrefix && (req.url === "/api" || req.url.startsWith("/api/"))) {
+      req.url = req.url.slice(4) || "/";
+    }
+    const origin = req.get("Origin");
+    if (origin && origins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Access-Control-Max-Age", "600");
+      res.vary("Origin");
+      if (req.method === "OPTIONS") return res.sendStatus(204);
+    } else if (req.method === "OPTIONS") {
+      return res.sendStatus(403);
+    }
+    next();
+  });
   app.use(express.json({ limit: "100kb" }));
 
   app.post(`${apiPrefix}/analyze`, upload.fields([{ name: "front", maxCount: 1 }, { name: "side", maxCount: 1 }, { name: "back", maxCount: 1 }, { name: "packagingFront", maxCount: 1 }, { name: "packagingBack", maxCount: 1 }]), async (req, res, next) => {

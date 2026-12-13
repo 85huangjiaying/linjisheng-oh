@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "version": "2.0",
+  "envId": "linjisheng-test-d4f7yq2t23153dbb",
+  "functions": [
+    {
+      "name": "linjisheng-api",
+      "dir": "./cloudfunctions/linjisheng-api",
+      "type": "HTTP",
+      "runtime": "Nodejs20.19",
+      "timeout": 60,
+      "handler": "index.main",
+      "installDependency": true,
+      "envVariables": {
+        "QWEN_API_KEY": "{{env.QWEN_API_KEY}}",
+        "QWEN_BASE_URL": "{{env.QWEN_BASE_URL}}",
+        "QWEN_VISION_MODEL": "{{env.QWEN_VISION_MODEL}}",
+        "QWEN_TEXT_MODEL": "{{env.QWEN_TEXT_MODEL}}",
+        "ANALYSIS_SIGNING_SECRET": "{{env.ANALYSIS_SIGNING_SECRET}}",
+        "QWEN_ENABLE_LIVE_CALLS": "true"
+      }
+    }
+  ]
+}
