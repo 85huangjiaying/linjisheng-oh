@@ -1,6 +1,14 @@
 import type { ArkClient, ProductImages, VisibleClaim } from "./types.js";
 export declare function analyzeProduct(views: ProductImages, ark: ArkClient): Promise<ReturnType<typeof verify>>;
-declare function verify(raw: any, views: ProductImages): {
+declare function parseExtraction(raw: unknown): {
+    claims: {
+        text: string;
+        category: string;
+        source: "image_visible" | "image_text" | "needs_confirmation";
+    }[];
+    retakeHints: string[];
+};
+declare function verify(parsed: ReturnType<typeof parseExtraction>, views: ProductImages): {
     claims: VisibleClaim[];
     fields: {
         product: string;

@@ -30,7 +30,7 @@ export async function generateScripts(input, ark) {
         : `品质型价格规则：优先讲已确认的品质细节，不要求每条出现价格；如需提价格，只能准确写“${priceText}元”，不得出现其他金额。`;
     const prompt = `只使用这些图片可见事实：${facts.join("；")}。真实价格：${priceText ? priceText + "元" : "未提供"}。定位：${input.positioning}。` +
         `创意方向：${input.creativeDirection ?? "无"}。生成8条 JSON 文案，角度依次为：${angleNames.join("、")}。` +
-        "每条写120到145个中文字符，约30到35秒；使用亲切第一人称种草口吻。8条围绕四种原创成交结构各做两条：新奇细节、换新提醒、社交准备、反差种草；每条的生活场景、开头、细节顺序和收尾必须不同。可以写晨起、饭后、出差、合租、闺蜜互相种草、定期更换等情境，但不得虚构我、家人或顾客的使用反馈。可以提醒按巴氏刷牙法刷牙，但不得称为消毒法，也不得承诺清洁、护龈或其他功效。不得照抄任何达人原句，不得出现“主播”一词。" +
+        "证据充足时每条写120到145个中文字符，约30到35秒；使用亲切第一人称种草口吻。8条围绕四种原创成交结构各做两条：新奇细节、换新提醒、社交准备、反差种草；每条的生活场景、开头、细节顺序和收尾必须不同。可以写晨起、饭后、出差、合租、闺蜜互相种草、定期更换等情境，但不得虚构我、家人或顾客的使用反馈。可以提醒按巴氏刷牙法刷牙，但不得称为消毒法，也不得承诺清洁、护龈或其他功效。不得照抄任何达人原句，不得出现“主播”一词。" +
         priceRule +
         "每条逐字引用最多三项已选事实，不足三项可复用，宁可缩短也不要凑字数，首句为三秒钩子，八条正文不得重复，不得使用未给定的产品事实；颜色和普通外观不作为凑字数内容，除非创意方向明确要求配色、送礼或分款。" +
         "禁止材质、功效、认证、绝对化承诺、销量评价、比较、库存、限时限量等无依据内容。返回 JSON {scripts:[{angle,text}]}。";
@@ -39,7 +39,7 @@ export async function generateScripts(input, ark) {
         try {
             const raw = JSON.parse(await ark.complete(prompt));
             rows = Array.isArray(raw) ? raw : raw?.scripts;
-            if (!Array.isArray(rows) || !rows.length)
+            if (!Array.isArray(rows) || !rows.some(row => modelScriptSchema.safeParse(row).data?.text.trim()))
                 throw new SyntaxError();
             break;
         }
@@ -55,7 +55,7 @@ export async function generateScripts(input, ark) {
         const rest = input.price ? text.replaceAll(formatPrice(input.price) + "元", "") : text;
         return !input.excluded?.some(t => text.includes(t)) && !text.match(forbidden) &&
             !/美白|治愈|消炎|修复|牙龈出血|全网|最低|限量|优惠|打折|原价|买一送|印有|苹果图案|Apple|山型密护|公称丝径|[0-9¥￥元]|块钱|[一二三四五六七八九十两]+块/i.test(rest) &&
-            (input.price !== undefined || !/价格|便宜|到手|划算|低价|预算|性价比/.test(text)) &&
+            (input.price !== undefined || !/价格|便宜|到手|划算|低价|预算|性价比|实惠|省钱|不贵|价位|价钱|折扣|特价|售价|几块|十几块|超值|物美价廉/.test(text)) &&
             !(text.match(/中硬毛|软毛|中毛|硬毛|菱形|螺旋|防滑|人体工学|礼盒|卡装|袋装|加长|加宽|磨圆|小刷头|大刷头|长刷头|密毛|竹炭|纳米|尼龙|高密|波浪形/g) ?? []).some(t => !facts.some(f => f.includes(t)));
     }
     const usedTexts = new Set();
@@ -93,16 +93,16 @@ export async function generateScripts(input, ark) {
 function normalizeText(source, facts, fallbackFact, price, angle, positioning, creativeDirection) {
     const cleaned = source.replace(forbidden, "").replace(analysisWording, "").replace(/定位\s*[:：]\s*(?=[，。；、]|$)/g, "").replace(/\s+/g, " ").trim();
     const visibleFactCount = facts.filter((fact) => cleaned.includes(fact)).length;
-    const requiredFacts = Math.min(3, facts.length);
+    const requiredFacts = Math.min(2, facts.length);
     const expectedPrice = price ? formatPrice(price) + "元" : "";
-    const mentionsExpectedPrice = cleaned.includes(expectedPrice);
+    const mentionsExpectedPrice = !expectedPrice || cleaned.includes(expectedPrice);
     const moneyMentions = cleaned.match(/(?:￥|¥)?\s*\d+(?:\.\d{1,2})?\s*(?:元|块(?:钱)?)/g) ?? [];
     const hasUnexpectedPrice = moneyMentions.some((mention) => {
         const amount = mention.match(/\d+(?:\.\d{1,2})?/);
         return !amount || Number(amount[0]) !== price;
     });
     const priceValid = !hasUnexpectedPrice && (positioning !== "low_price" || mentionsExpectedPrice);
-    if (cleaned.length < 120 || cleaned.length > 155 || visibleFactCount < requiredFacts || !cleaned.includes("我") || !priceValid)
+    if (cleaned.length < (facts.length < 3 ? 45 : 120) || cleaned.length > 155 || visibleFactCount < requiredFacts || !cleaned.includes("我") || !priceValid)
         return fallbackText(fallbackFact, price, angle, positioning, creativeDirection, facts);
     return cleaned;
 }

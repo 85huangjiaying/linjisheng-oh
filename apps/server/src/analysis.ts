@@ -4,13 +4,21 @@ import type { ArkClient, ProductImages, VisibleCategory, VisibleClaim } from "./
 
 const allowedCategories = new Set<VisibleCategory>(["shape", "color", "layout", "surface", "feature"]);
 
-const modelResponseSchema = z.object({
-  claims: z.array(z.object({
+const claimSchema = z.object({
     text: z.string().trim().min(2).max(240),
     category: z.string(),
     source: z.enum(["image_visible", "image_text", "needs_confirmation"])
-  })).default([]),
-  retakeHints: z.array(z.string().trim().min(2).max(80)).default([])
+});
+const modelResponseSchema = z.object({
+  claims: z.array(z.unknown()).transform((rows,ctx)=>{
+    const valid = rows.flatMap(row=>{
+      const claim=claimSchema.safeParse(row);
+      return claim.success ? [claim.data] : [];
+    });
+    if(rows.length && !valid.length) ctx.addIssue({code:"custom",message:"卖点格式错误"});
+    return valid;
+  }),
+  retakeHints: z.array(z.string().trim().min(2).max(80)).catch([])
 });
 
 const visualForbiddenWords = /材质|成分|硅胶|塑料|金属|软硬|柔软|细软|护龈|功效|治疗|抑菌|认证|专利|进口|原产|数量|规格|销量|好评|第.?名|库存|名额|限时|截止|仅剩|价格|[一二两三四五六七八九十0-9]+[支把个套]/;
@@ -69,20 +77,23 @@ export async function analyzeProduct(
 
 async function extract(ark: ArkClient, prompt: string, images: NonNullable<ProductImages["front"]>[]) {
   for(let i=0;;i++) {
-    try { return JSON.parse(await ark.complete(prompt, images)); }
+    try { return parseExtraction(JSON.parse(await ark.complete(prompt, images))); }
     catch(e) {
-      if(i || !(e instanceof SyntaxError || /超时|网络暂不可用/.test(String(e)))) throw e;
+      if(i || !(e instanceof SyntaxError || e instanceof z.ZodError || /超时|网络暂不可用/.test(String(e)))) throw e;
     }
   }
 }
 
-function verify(raw: any, views: ProductImages) {
+function parseExtraction(raw: unknown) {
   const normalized = Array.isArray(raw)
     ? raw.length === 1 && typeof raw[0] === "object" && raw[0] !== null && "claims" in raw[0]
       ? raw[0]
       : { claims: raw, retakeHints: [] }
     : raw;
-  const parsed = modelResponseSchema.parse(normalized);
+  return modelResponseSchema.parse(normalized);
+}
+
+function verify(parsed: ReturnType<typeof parseExtraction>, views: ProductImages) {
   const hasPackagingImage = Boolean(views.packagingFront || views.packagingBack);
   const pending: string[] = [];
   const candidates = parsed.claims.slice(0,64).flatMap((claim): VisibleClaim[] => {
@@ -120,7 +131,7 @@ function verify(raw: any, views: ProductImages) {
 
 const sensitive=/软毛|中毛|硬毛|防滑|人体工学|菱形刷丝|螺旋刷丝/;
 const unsafe=/美白|消炎|治愈|无敌|第一|百分百|绝对|全网|Apple|山型密护|[¥￥元]|块钱|到手|优惠|折扣|限量|立减|买赠|不防滑|非软毛/i;
-const groups=[[/软毛/,/中毛|中硬毛/,/(?<!中)硬毛/],[/小刷头|短刷头/,/大刷头|长刷头/],[/礼盒装/,/卡装/,/袋装/]];
+const groups=[[/软毛/,/中毛|中硬毛/,/(?<!中)硬毛/],[/小刷头/,/大刷头/],[/短刷头/,/长刷头/],[/礼盒装/,/卡装/,/袋装/]];
 export function hasConflict(values:string[]) { return groups.some(g=>g.filter(re=>values.some(v=>re.test(v))).length>1); }
 export function supplement(text:string, blocked:string[]):VisibleClaim {
   if(!/^[\u4e00-\u9fa5]{2,24}$/.test(text) || !/刷毛|刷丝|刷头|手柄|刷柄|软毛|硬毛|中毛|礼盒装|卡装|袋装/.test(text) ||
