@@ -9,8 +9,8 @@ export class AnalysisSessionStore {
         this.ttlMs = ttlMs;
     }
     sign(body) { return createHmac("sha256", this.secret).update("analysis.v2." + body).digest(); }
-    create(claims, excluded = []) {
-        const body = Buffer.from(JSON.stringify({ claims, excluded, expiresAt: this.now() + this.ttlMs })).toString("base64url");
+    create(claims, excluded = [], reviewed = false) {
+        const body = Buffer.from(JSON.stringify({ claims, excluded, reviewed, expiresAt: this.now() + (reviewed ? 30 * 86400000 : this.ttlMs) })).toString("base64url");
         return body + "." + this.sign(body).toString("base64url");
     }
     decode(id) {
@@ -26,6 +26,7 @@ export class AnalysisSessionStore {
         }
         throw new Error("分析已失效，请重新分析产品图");
     }
+    reviewed(id) { return this.decode(id).reviewed === true; }
     read(id) { return this.decode(id).claims; }
     excluded(id) { return this.decode(id).excluded; }
 }

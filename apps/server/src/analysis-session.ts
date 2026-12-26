@@ -1,12 +1,12 @@
 import {createHmac,timingSafeEqual} from "node:crypto";
 import type {VisibleClaim} from "./types.js";
 
-type Analysis={claims:VisibleClaim[];excluded:string[];expiresAt:number};
+type Analysis={claims:VisibleClaim[];excluded:string[];expiresAt:number;reviewed?:boolean};
 export class AnalysisSessionStore {
   constructor(private readonly secret:string,private readonly now:()=>number=Date.now,private readonly ttlMs=10*60*1000){}
   private sign(body:string){return createHmac("sha256",this.secret).update("analysis.v2."+body).digest();}
-  create(claims:VisibleClaim[],excluded:string[]=[]){
-    const body=Buffer.from(JSON.stringify({claims,excluded,expiresAt:this.now()+this.ttlMs})).toString("base64url");
+  create(claims:VisibleClaim[],excluded:string[]=[],reviewed=false){
+    const body=Buffer.from(JSON.stringify({claims,excluded,reviewed,expiresAt:this.now()+(reviewed?30*86400000:this.ttlMs)})).toString("base64url");
     return body+"."+this.sign(body).toString("base64url");
   }
   private decode(id:string):Analysis{
@@ -21,6 +21,7 @@ export class AnalysisSessionStore {
     }
     throw new Error("分析已失效，请重新分析产品图");
   }
+  reviewed(id:string){return this.decode(id).reviewed===true;}
   read(id:string){return this.decode(id).claims;}
   excluded(id:string){return this.decode(id).excluded;}
 }

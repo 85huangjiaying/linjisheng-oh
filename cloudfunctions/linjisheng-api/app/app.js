@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
 import { analyzeProduct, supplement, hasConflict } from "./analysis.js";
-import { generateScripts } from "./copy.js";
+import { generateScripts, briefSchema, revisionSchema } from "./copy.js";
 import { TextHistory } from "./history.js";
 const acceptedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const upload = multer({
@@ -51,22 +51,30 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
             if (positioning !== "low_price" && positioning !== "quality")
                 throw new Error("请选择低价或品质定位");
             const all = sessions.read(analysisId);
-            const { selected, extra = [] } = req.body;
-            if (!Array.isArray(extra) || extra.length > 8 || (selected !== undefined && !Array.isArray(selected)))
-                throw new Error("请选择有效卖点");
-            const claims = all.filter(c => !selected || selected.includes(c.id));
-            const excluded = [...sessions.excluded(analysisId), ...all.filter(c => !claims.includes(c)).map(c => c.text)];
-            for (const value of extra)
-                claims.push(supplement(String(value), excluded));
+            const { selected, extra = [], revision, brief = {} } = req.body;
+            const task = revisionSchema.optional().safeParse(revision);
+            const settings = briefSchema.safeParse(brief);
+            if (!settings.success || !task.success)
+                throw new Error("请选择有效的营销场景，检查活动日期和填写内容");
+            if (sessions.reviewed(analysisId) !== !!task.data)
+                throw new Error("请先分析产品图或从历史记录选择单条改写");
+            if (!Array.isArray(extra) || extra.length > 64 || (!task.data && !Array.isArray(selected)))
+                throw new Error("请选择已确认的卖点");
+            const claims = task.data ? all : all.filter(c => selected.includes(c.id));
+            const blocked = sessions.excluded(analysisId);
+            if (!task.data)
+                for (const value of extra)
+                    claims.push(supplement(String(value), blocked));
+            const excluded = [...blocked, ...all.filter(c => !claims.some(k => k.text === c.text)).map(c => c.text)];
             if (hasConflict(claims.map(c => c.text)))
                 throw new Error("请选择一致的卖点，补充内容存在冲突");
             const scripts = await generateScripts({
-                claims, excluded,
+                claims, excluded, brief: settings.data, revision: task.data,
                 price: price == null || price === "" ? undefined : Number(price),
                 positioning,
                 creativeDirection: typeof creativeDirection === "string" ? creativeDirection.slice(0, 80) : undefined
             }, ark);
-            res.json({ scripts });
+            res.json({ scripts, reviewId: task.data ? analysisId : sessions.create(claims, excluded, true) });
         }
         catch (error) {
             next(error);
