@@ -121,6 +121,16 @@ function fallbackText(fact: string, price: number, angle: string, positioning: G
   const scene = scenes[angle] ?? scenes["可见细节"];
   const theme = angle === "反差种草" && creativeDirection ? `放在${creativeDirection}这个时候，` : "";
   const parts = [`${scene.hook}`, `${theme}${scene.detailLead}${details}`, scene.reason, scene.support, scene.ending];
+  const conciseSupports = [
+    "日常用品，顺手更重要",
+    "按自己的习惯选就好",
+    "定期换新，挑合适自己的",
+    "把日常用品选合适就好",
+    "出门前顺手就好",
+    "细节合适，用着更自然",
+    "实用细节比夸张话更重要",
+    "把在意的细节对上就好"
+  ];
   if (positioning === "low_price") {
     const priceSentences = [
       `这支牙刷到手${formatPrice(price)}元`,
@@ -136,6 +146,7 @@ function fallbackText(fact: string, price: number, angle: string, positioning: G
     const placement = requestedPlacement ?? (["opening", "middle", "ending", "opening", "ending", "opening", "middle", "ending"] as const)[start];
     parts.splice(insertionIndexes[placement], 0, priceSentences[start]);
   }
+  if (parts.join("。").length > 155) parts[3] = conciseSupports[start];
   return `${parts.join("。")}。`;
 }
 
