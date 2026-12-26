@@ -17,7 +17,7 @@ describe("generateScripts", () => {
     const scripts = await generateScripts({ claims, price: 29.9, positioning: "low_price" }, ark);
     expect(scripts).toHaveLength(8);
     expect(new Set(scripts.map((script) => script.angle)).size).toBe(8);
-    expect(scripts.every((script) => !script.text.includes("29.9"))).toBe(true);
+    expect(scripts.every((script) => script.text.includes("29.9元"))).toBe(true);
   });
 
   it("labels each script with a different life scene instead of a price template", async () => {
@@ -35,6 +35,31 @@ describe("generateScripts", () => {
     await expect(generateScripts({ claims, price: 29.9, positioning: "low_price" }, ark)).resolves.toHaveLength(8);
   });
 
+  it("requires the exact entered price in all low-price scripts without using one repeated opener", async () => {
+    const ark = { complete: vi.fn().mockResolvedValue(JSON.stringify({
+      scripts: rawScripts.map((script) => ({ ...script, text: "内容过短" }))
+    })) };
+    const scripts = await generateScripts({ claims, price: 14.9, positioning: "low_price" }, ark);
+    const pricePositions = scripts.map((script) => {
+      const ratio = script.text.indexOf("14.9元") / script.text.length;
+      return ratio < 0.34 ? "opening" : ratio > 0.66 ? "ending" : "middle";
+    });
+
+    expect(scripts.every((script) => script.text.includes("14.9元"))).toBe(true);
+    expect(scripts.map((script) => script.text.split("。")[0]).filter((opening) => opening.includes("14.9元")).length).toBeLessThan(8);
+    expect(new Set(pricePositions).size).toBeGreaterThan(1);
+  });
+
+  it("falls back to the entered price when the model omits or changes it", async () => {
+    const ark = { complete: vi.fn().mockResolvedValue(JSON.stringify({
+      scripts: rawScripts.map((script) => ({ ...script, text: "我先说清楚，到手价19.9元。刷头为长方形，手柄为绿色。" }))
+    })) };
+    const scripts = await generateScripts({ claims, price: 14.9, positioning: "low_price" }, ark);
+
+    expect(scripts.every((script) => script.text.includes("14.9元"))).toBe(true);
+    expect(scripts.join(" ")).not.toContain("19.9元");
+  });
+
   it("accepts a model response that calls the script body content", async () => {
     const ark = { complete: vi.fn().mockResolvedValue(JSON.stringify({
       scripts: rawScripts.map(({ text, ...script }) => ({ ...script, content: text }))
@@ -50,7 +75,7 @@ describe("generateScripts", () => {
     const scripts = await generateScripts({ claims, price: 29.9, positioning: "low_price" }, ark);
     expect(new Set(scripts.map((script) => script.text)).size).toBe(8);
     expect(scripts.every((script) => script.text.includes("刷头为长方形") || script.text.includes("手柄为绿色"))).toBe(true);
-    expect(scripts.every((script) => !script.text.includes("29.9"))).toBe(true);
+    expect(scripts.every((script) => script.text.includes("29.9元"))).toBe(true);
   });
 
   it("builds concise 30 to 35 second host-style scripts when the model response is too short", async () => {
@@ -143,13 +168,15 @@ describe("generateScripts", () => {
     expect(scripts.map((script) => script.text).join(" ")).not.toContain("主播");
   });
 
-  it("gives fallback scripts distinct life-scene openings without a repeated price lead", async () => {
+  it("gives fallback scripts distinct life-scene openings and varied price placement", async () => {
     const ark = { complete: vi.fn().mockResolvedValue(JSON.stringify({ scripts: rawScripts.map((script) => ({ ...script, text: "内容过短" })) })) };
     const scripts = await generateScripts({ claims, price: 29.9, positioning: "low_price" }, ark);
 
     const openings = scripts.map((script) => script.text.split("。")[0]);
     expect(new Set(openings).size).toBe(8);
-    expect(scripts.map((script) => script.text).join(" ")).not.toMatch(/我不听太多花哨说法|到手价29\.9元/);
+    expect(scripts.map((script) => script.text).join(" ")).not.toMatch(/我不听太多花哨说法/);
+    expect(scripts.every((script) => script.text.includes("29.9元"))).toBe(true);
+    expect(new Set(scripts.map((script) => script.text.indexOf("29.9元") < script.text.length * 0.34 ? "opening" : script.text.indexOf("29.9元") > script.text.length * 0.66 ? "ending" : "middle")).size).toBeGreaterThan(1);
     expect(scripts.map((script) => script.text).join(" ")).toMatch(/晨起|饭后|出差|闺蜜|换牙刷/);
   });
 

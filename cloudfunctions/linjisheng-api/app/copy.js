@@ -9,6 +9,9 @@ const modelScriptSchema = z.object({
     copy: z.string().optional()
 }).transform((script) => ({ ...script, text: script.text ?? script.content ?? script.copy ?? "" }));
 const modelSchema = z.object({ scripts: z.array(modelScriptSchema) });
+function formatPrice(price) {
+    return new Intl.NumberFormat("zh-CN", { useGrouping: false, maximumFractionDigits: 2 }).format(price);
+}
 function selectNarrativeFacts(claims) {
     const productDetails = claims.filter((claim) => claim.category !== "color" && claim.category !== "surface" && !/^(礼盒装|卡装|袋装)$/.test(claim.text));
     const structural = claims.filter((claim) => claim.category !== "color" && claim.category !== "surface");
@@ -20,9 +23,14 @@ export async function generateScripts(input, ark) {
     if (input.claims.length === 0)
         throw new Error("没有可用于文案的图片可见事实，请重新拍摄产品图");
     const facts = selectNarrativeFacts(input.claims);
-    const prompt = `只使用这些图片可见事实：${facts.join("；")}。到手价：${input.price}元。定位：${input.positioning}。` +
+    const priceText = formatPrice(input.price);
+    const priceRule = input.positioning === "low_price"
+        ? `低价型价格规则：8条每条都必须自然出现准确金额“${priceText}元”，不得省略或改成其他价格；价格可放在开头、中段或结尾，句式和位置都要错开，不得8条统一用“到手价”开头。`
+        : `品质型价格规则：优先讲已确认的品质细节，不要求每条出现价格；如需提价格，只能准确写“${priceText}元”，不得出现其他金额。`;
+    const prompt = `只使用这些图片可见事实：${facts.join("；")}。真实价格：${priceText}元。定位：${input.positioning}。` +
         `创意方向：${input.creativeDirection ?? "无"}。生成8条 JSON 文案，角度依次为：${angleNames.join("、")}。` +
-        "每条写120到145个中文字符，约30到35秒；使用亲切第一人称种草口吻。8条围绕四种原创成交结构各做两条：新奇细节、换新提醒、社交准备、反差种草；每条的生活场景、开头、细节顺序和收尾必须不同。可以写晨起、饭后、出差、合租、闺蜜互相种草、定期更换等情境，但不得虚构我、家人或顾客的使用反馈。可以提醒按巴氏刷牙法刷牙，但不得称为消毒法，也不得承诺清洁、护龈或其他功效。价格仅作内部输入，不得出现“到手价”、金额或统一价格开头。不得照抄任何达人原句，不得出现“主播”一词。" +
+        "每条写120到145个中文字符，约30到35秒；使用亲切第一人称种草口吻。8条围绕四种原创成交结构各做两条：新奇细节、换新提醒、社交准备、反差种草；每条的生活场景、开头、细节顺序和收尾必须不同。可以写晨起、饭后、出差、合租、闺蜜互相种草、定期更换等情境，但不得虚构我、家人或顾客的使用反馈。可以提醒按巴氏刷牙法刷牙，但不得称为消毒法，也不得承诺清洁、护龈或其他功效。不得照抄任何达人原句，不得出现“主播”一词。" +
+        priceRule +
         "每条必须逐字引用至少三条图片可见事实，八条正文不得重复，不得使用未给定的产品事实；颜色和普通外观不作为凑字数内容，除非创意方向明确要求配色、送礼或分款。" +
         "禁止材质、功效、认证、绝对化承诺、销量评价、比较、库存、限时限量等无依据内容。返回 JSON 对象或脚本数组。";
     const raw = JSON.parse(await ark.complete(prompt));
@@ -30,11 +38,24 @@ export async function generateScripts(input, ark) {
     if (parsed.scripts.length !== 8)
         throw new Error("模型未生成完整 8 条文案，请重试");
     const usedTexts = new Set();
+    const placementCounts = { opening: 0, middle: 0, ending: 0 };
     return angleNames.map((angle, index) => {
         const source = parsed.scripts[index]?.text ?? "";
         const fact = facts[index % facts.length];
         let text = normalizeText(source, facts, fact, input.price, angle, input.positioning, input.creativeDirection);
-        if (usedTexts.has(text)) {
+        if (input.positioning === "low_price") {
+            let placement = pricePlacement(text, input.price);
+            if (placementCounts[placement] >= 3) {
+                text = fallbackText(fact, input.price, angle, input.positioning, input.creativeDirection, facts, leastUsedPlacement(placementCounts));
+                placement = pricePlacement(text, input.price);
+            }
+            if (usedTexts.has(text)) {
+                text = fallbackText(fact, input.price, angle, input.positioning, input.creativeDirection, facts, leastUsedPlacement(placementCounts));
+                placement = pricePlacement(text, input.price);
+            }
+            placementCounts[placement]++;
+        }
+        if (input.positioning !== "low_price" && usedTexts.has(text)) {
             text = fallbackText(fact, input.price, angle, input.positioning, input.creativeDirection, facts);
         }
         usedTexts.add(text);
@@ -42,14 +63,30 @@ export async function generateScripts(input, ark) {
     });
 }
 function normalizeText(source, facts, fallbackFact, price, angle, positioning, creativeDirection) {
-    const cleaned = source.replace(forbidden, "").replace(analysisWording, "").replace(/到手价\s*\d+(?:\.\d+)?\s*元?[，。；、]?/g, "").replace(/定位\s*[:：]\s*(?=[，。；、]|$)/g, "").replace(/\s+/g, " ").trim();
+    const cleaned = source.replace(forbidden, "").replace(analysisWording, "").replace(/定位\s*[:：]\s*(?=[，。；、]|$)/g, "").replace(/\s+/g, " ").trim();
     const visibleFactCount = facts.filter((fact) => cleaned.includes(fact)).length;
     const requiredFacts = Math.min(3, facts.length);
-    if (cleaned.length < 120 || cleaned.length > 155 || visibleFactCount < requiredFacts || !cleaned.includes("我"))
+    const expectedPrice = `${formatPrice(price)}元`;
+    const mentionsExpectedPrice = cleaned.includes(expectedPrice);
+    const moneyMentions = cleaned.match(/(?:￥|¥)?\s*\d+(?:\.\d{1,2})?\s*(?:元|块(?:钱)?)/g) ?? [];
+    const hasUnexpectedPrice = moneyMentions.some((mention) => {
+        const amount = mention.match(/\d+(?:\.\d{1,2})?/);
+        return !amount || Number(amount[0]) !== price;
+    });
+    const priceValid = !hasUnexpectedPrice && (positioning !== "low_price" || mentionsExpectedPrice);
+    if (cleaned.length < 120 || cleaned.length > 155 || visibleFactCount < requiredFacts || !cleaned.includes("我") || !priceValid)
         return fallbackText(fallbackFact, price, angle, positioning, creativeDirection, facts);
     return cleaned;
 }
-function fallbackText(fact, price, angle, positioning, creativeDirection, facts = [fact]) {
+function pricePlacement(text, price) {
+    const index = text.indexOf(`${formatPrice(price)}元`);
+    const ratio = index / Math.max(text.length, 1);
+    return ratio < 0.34 ? "opening" : ratio > 0.66 ? "ending" : "middle";
+}
+function leastUsedPlacement(counts) {
+    return ["opening", "middle", "ending"].reduce((least, placement) => counts[placement] < counts[least] ? placement : least, "opening");
+}
+function fallbackText(fact, price, angle, positioning, creativeDirection, facts = [fact], requestedPlacement) {
     const scenes = {
         "新奇细节": { hook: "我早上赶着出门时，最怕刷牙这件小事还要磨蹭", detailLead: "像这种每天都碰到的东西，细节我更愿意直接摊开说：", reason: "这些结构搭在一起，早上拿起来不会觉得手忙脚乱", support: "东西不一定要说得多厉害，早晚拿起来顺不顺手，自己最有感觉", ending: "每天顺手的小东西，选对细节才省心" },
         "晨起清洁": { hook: "我早起收拾好再出门，会特别在意随手用的东西顺不顺手", detailLead: "这支我先注意到的是：", reason: "刷牙的几分钟里，刷头和手柄的配合会直接影响我拿着是否自然", support: "放在洗手台上天天都能碰到，简单、好拿、好操作才会让我愿意一直用", ending: "用起来舒服，才是我愿意一直留在洗手台上的原因" },
@@ -65,7 +102,23 @@ function fallbackText(fact, price, angle, positioning, creativeDirection, facts 
     const details = Array.from({ length: requiredFacts }, (_, index) => facts[(start + index) % facts.length]).join("；");
     const scene = scenes[angle] ?? scenes["可见细节"];
     const theme = angle === "反差种草" && creativeDirection ? `放在${creativeDirection}这个时候，` : "";
-    return `${scene.hook}。${theme}${scene.detailLead}${details}。${scene.reason}。${scene.support}。${scene.ending}。`;
+    const parts = [`${scene.hook}`, `${theme}${scene.detailLead}${details}`, scene.reason, scene.support, scene.ending];
+    if (positioning === "low_price") {
+        const priceSentences = [
+            `这支牙刷到手${formatPrice(price)}元`,
+            `价格也说清楚，这款${formatPrice(price)}元`,
+            `这款实际到手${formatPrice(price)}元`,
+            `预算先摆出来，${formatPrice(price)}元`,
+            `现在这款是${formatPrice(price)}元`,
+            `我看中的价格是${formatPrice(price)}元`,
+            `按这个价格，${formatPrice(price)}元`,
+            `最后把价格交代一下：${formatPrice(price)}元`
+        ];
+        const insertionIndexes = { opening: 0, middle: 2, ending: parts.length - 1 };
+        const placement = requestedPlacement ?? ["opening", "middle", "ending", "opening", "ending", "opening", "middle", "ending"][start];
+        parts.splice(insertionIndexes[placement], 0, priceSentences[start]);
+    }
+    return `${parts.join("。")}。`;
 }
 function estimateSeconds(text) {
     return Math.max(30, Math.min(35, Math.round(text.replace(/\s/g, "").length / 4.2)));
