@@ -3,9 +3,10 @@ export declare class AnalysisSessionStore {
     private readonly secret;
     private readonly now;
     private readonly ttlMs;
-    private readonly entries;
     constructor(secret: string, now?: () => number, ttlMs?: number);
-    create(claims: VisibleClaim[]): string;
+    private sign;
+    create(claims: VisibleClaim[], excluded?: string[]): string;
+    private decode;
     read(id: string): VisibleClaim[];
-    private hasValidSignature;
+    excluded(id: string): string[];
 }

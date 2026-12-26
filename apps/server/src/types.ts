@@ -7,7 +7,7 @@ export type UploadedImage = {
 
 export type ThreeViews = Record<ViewName, UploadedImage>;
 
-export type ProductImages = ThreeViews & {
+export type ProductImages = Partial<ThreeViews> & {
   packagingFront?: UploadedImage;
   packagingBack?: UploadedImage;
 };
@@ -18,7 +18,7 @@ export type VisibleClaim = {
   id: string;
   text: string;
   category: VisibleCategory;
-  source: "image_visible" | "image_text";
+  source: "image_visible" | "image_text" | "manual";
 };
 
 export type AnalyzeResponse = {

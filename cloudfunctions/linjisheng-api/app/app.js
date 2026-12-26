@@ -1,6 +1,6 @@
 import express from "express";
 import multer from "multer";
-import { analyzeProduct } from "./analysis.js";
+import { analyzeProduct, supplement, hasConflict } from "./analysis.js";
 import { generateScripts } from "./copy.js";
 import { TextHistory } from "./history.js";
 const acceptedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -37,7 +37,7 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
             const files = req.files;
             const views = toProductImages(files);
             const result = await analyzeProduct(views, ark);
-            res.json({ analysisId: sessions.create(result.claims), ...result });
+            res.json({ analysisId: sessions.create(result.claims, result.excluded), ...result });
         }
         catch (error) {
             next(error);
@@ -47,12 +47,22 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
         try {
             const { analysisId, price, positioning, creativeDirection } = req.body ?? {};
             if (typeof analysisId !== "string")
-                throw new Error("请先分析三张产品图");
+                throw new Error("请先分析产品图");
             if (positioning !== "low_price" && positioning !== "quality")
                 throw new Error("请选择低价或品质定位");
+            const all = sessions.read(analysisId);
+            const { selected, extra = [] } = req.body;
+            if (!Array.isArray(extra) || extra.length > 8 || (selected !== undefined && !Array.isArray(selected)))
+                throw new Error("请选择有效卖点");
+            const claims = all.filter(c => !selected || selected.includes(c.id));
+            const excluded = [...sessions.excluded(analysisId), ...all.filter(c => !claims.includes(c)).map(c => c.text)];
+            for (const value of extra)
+                claims.push(supplement(String(value), excluded));
+            if (hasConflict(claims.map(c => c.text)))
+                throw new Error("请选择一致的卖点，补充内容存在冲突");
             const scripts = await generateScripts({
-                claims: sessions.read(analysisId),
-                price: Number(price),
+                claims, excluded,
+                price: price == null || price === "" ? undefined : Number(price),
                 positioning,
                 creativeDirection: typeof creativeDirection === "string" ? creativeDirection.slice(0, 80) : undefined
             }, ark);
@@ -91,10 +101,10 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
 }
 function toProductImages(files) {
     const names = ["front", "side", "back"];
-    if (!files || names.some((name) => files[name]?.length !== 1) || (files.packagingFront && files.packagingFront.length !== 1) || (files.packagingBack && files.packagingBack.length !== 1)) {
-        throw new Error("请上传正面、侧面、背面各一张产品图");
+    if (!files || !names.some((name) => files[name]?.length === 1) || (files.packagingFront && files.packagingFront.length !== 1) || (files.packagingBack && files.packagingBack.length !== 1)) {
+        throw new Error("请上传正面、侧面、背面中至少一张产品图");
     }
-    const productImages = Object.fromEntries(names.map((name) => {
+    const productImages = Object.fromEntries(names.filter(name => files[name]).map((name) => {
         const file = files[name][0];
         if (!acceptedMimeTypes.has(file.mimetype))
             throw new Error("图片格式仅支持 JPG、PNG、WebP");

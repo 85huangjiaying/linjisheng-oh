@@ -25,6 +25,7 @@ export function createQwenClient(options: QwenOptions, fetcher: typeof fetch = f
       let response: Response;
       try {
         response = await fetcher(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+          signal: AbortSignal.timeout(23000),
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.apiKey}` },
           body: JSON.stringify({

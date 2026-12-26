@@ -7,7 +7,8 @@ export type Script = {
 };
 export type GenerateInput = {
     claims: VisibleClaim[];
-    price: number;
+    price?: number;
+    excluded?: string[];
     positioning: "low_price" | "quality";
     creativeDirection?: string;
 };
