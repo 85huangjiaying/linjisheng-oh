@@ -29,7 +29,7 @@ export function Library({files,name,load}:{files:Asset["files"];name:string;load
   }catch{setInfo("浏览器本机存储不可用或空间不足，仍可直接上传。")}
  }
  useEffect(()=>{void perform("list")},[]);
- return <details><summary>本机商品素材库 · {items.length} 组</summary>
+ return <details id="library"><summary><span><b>本机商品素材库</b><small>{items.length} 组 · 仅保存在本机浏览器</small></span><span className="copy">保存 / 载入素材</span></summary>
  <p className="price-hint">点保存后，这组原图会占用本机空间。载入时需重新分析，旧价格及活动将清空。</p>
  <button className="copy" disabled={!files.front&&!files.side&&!files.back} onClick={()=>perform("save",{key:String(Date.now()),name:name.trim(),files})}>保存当前图片组</button>
  <p role="status">{info}</p>

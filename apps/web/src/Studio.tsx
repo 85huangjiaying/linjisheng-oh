@@ -5,7 +5,7 @@ export const angles=["细节特写","提问开场","挑选思路","观察顺序"
 export function Photo({file,label}:{file:File;label:string}){
  const [src,setSrc]=useState("");
  useEffect(()=>{const url=URL.createObjectURL(file);setSrc(url);return ()=>URL.revokeObjectURL(url)},[file]);
- return <a className="photo" href={src} target="_blank" rel="noreferrer"><img src={src} alt={label}/>{label} ↗</a>
+ return <a className="photo" title={label} href={src} target="_blank" rel="noreferrer"><img src={src} alt={label}/>{label} ↗</a>
 }
 export function outline(text:string){
  return text.split(/(?<=[。！？!?；])/).filter(s=>s.trim()).slice(0,12).map(s=>
