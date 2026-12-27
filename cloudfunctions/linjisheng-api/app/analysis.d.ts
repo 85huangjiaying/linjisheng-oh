@@ -4,6 +4,7 @@ declare function parseExtraction(raw: unknown): {
     claims: {
         text: string;
         category: string;
+        views: string[];
         source: "image_visible" | "image_text" | "needs_confirmation";
     }[];
     retakeHints: string[];

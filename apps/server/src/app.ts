@@ -17,6 +17,16 @@ export type AppDependencies = { ark: ArkClient; sessions: AnalysisSessionStore; 
 
 export function createApp({ ark, sessions, history = new TextHistory(), apiPrefix = "/api", allowedOrigins = [], stripOptionalApiPrefix = false }: AppDependencies) {
   const app = express();
+  // Per warm process: cap model calls, including retries. No persistent storage.
+  let day="",calls=0;
+  const dailyLimit=Number(process.env.ORAL_DAILY_MODEL_LIMIT||100);
+  const limited:ArkClient={async complete(prompt,images){
+    const current=new Date(Date.now()+28800000).toISOString().slice(0,10);
+    if(current!==day){day=current;calls=0}
+    if(!Number.isSafeInteger(dailyLimit)||calls>=dailyLimit)throw new Error("今日服务调用次数已达上限，请明天再试");
+    calls++;
+    return ark.complete(prompt,images);
+  }};
   const origins = new Set(allowedOrigins);
   app.use((req, res, next) => {
     if (stripOptionalApiPrefix && (req.url === "/api" || req.url.startsWith("/api/"))) {
@@ -41,7 +51,7 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
     try {
       const files = req.files as Record<string, Express.Multer.File[]> | undefined;
       const views = toProductImages(files);
-      const result = await analyzeProduct(views, ark);
+      const result = await analyzeProduct(views, limited);
       res.json({ analysisId: sessions.create(result.claims, result.excluded), ...result });
     } catch (error) {
       next(error);
@@ -71,12 +81,13 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
         price: price == null || price==="" ? undefined : Number(price),
         positioning,
         creativeDirection: typeof creativeDirection === "string" ? creativeDirection.slice(0, 80) : undefined
-      }, ark);
+      }, limited);
       res.json({ scripts, reviewId:task.data ? analysisId : sessions.create(claims,excluded,true) });
     } catch (error) {
       next(error);
     }
   });
+  if(!stripOptionalApiPrefix){
   app.get(`${apiPrefix}/history`, (_req, res) => res.json({ entries: history.list() }));
   app.post(`${apiPrefix}/history`, (req, res, next) => {
     try { const { price, positioning, creativeDirection, claims, scripts } = req.body ?? {};
@@ -86,12 +97,14 @@ export function createApp({ ark, sessions, history = new TextHistory(), apiPrefi
   });
   app.delete(`${apiPrefix}/history/:id`, (req, res) => history.remove(req.params.id) ? res.status(204).end() : res.status(404).json({ message: "未找到这条历史" }));
 
+  }
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = error instanceof Error ? error.message : "请求暂时无法完成，请稍后重试";
     if (error instanceof multer.MulterError) {
       res.status(400).json({ code: "INVALID_IMAGE", message: "每张图片需小于 8MB，请重新选择正面、侧面、背面图片" });
       return;
     }
+    if(message.includes("调用次数已达上限")) return res.status(429).json({message});
     const status = /正面、侧面、背面|图片格式|分析已失效|请先分析|请选择|到手价|没有可用于文案/.test(message) ? 400 : 502;
     const safeMessage = /\[\s*\{|ZodError|expected string|Too big/.test(message)
       ? "图片中有部分文字无法作为卖点识别，已停止本次生成；请换一张更清晰的产品或包装图片后重试。"

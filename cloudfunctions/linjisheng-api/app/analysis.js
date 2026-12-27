@@ -4,6 +4,7 @@ const allowedCategories = new Set(["shape", "color", "layout", "surface", "featu
 const claimSchema = z.object({
     text: z.string().trim().min(2).max(240),
     category: z.string(),
+    views: z.array(z.string()).catch([]),
     source: z.enum(["image_visible", "image_text", "needs_confirmation"])
 });
 const modelResponseSchema = z.object({
@@ -75,7 +76,7 @@ function buildPrompt(views) {
         "按所给顺序检查每张图，同一属性有不同读数时分别列出，模糊的文字用 needs_confirmation，三面齐全时交叉核对。逐项检查：刷头外形、刷毛颜色与排布、手柄外形与颜色、可见表面纹理。每一项只要看得清，就用一句可核对的短句输出；看不清则不要猜。\n" +
         "产品包装图出现清楚文字时，只提取能帮助描述刷毛、刷头、手柄和包装形式的卖点，source 写 image_text，category 写 feature。文字卖点必须改写成自然的产品事实，例如“软毛刷丝”“礼盒装”；绝不写“包装图显示/包装背面写着”。品牌、产品名称、英文品类、宣传口号、口腔健康表述、公称丝径和其他数字规格一律不输出。仅凭外观时不得推断材质、软硬度、防滑、人体工学、功效或医疗结论。\n" +
         "绝不输出认证、专利、原产地、数量规格、销量评价比较、库存活动和价格。\n" +
-        "只输出 JSON：{claims:[{text,category,source}],retakeHints:string[]}；source 只能为 image_visible、image_text 或 needs_confirmation。";
+        "每项 views 用数组列出直接证据对应的图片键，正面 front，侧面 side，背面 back，包装正面 packagingFront，包装背面 packagingBack。无法定位留空数组。只输出 JSON：{claims:[{text,category,source,views}],retakeHints:string[]}；source 只能为 image_visible、image_text 或 needs_confirmation。";
 }
 export async function analyzeProduct(views, ark) {
     const images = [views.front, views.side, views.back, ...(views.packagingFront ? [views.packagingFront] : []), ...(views.packagingBack ? [views.packagingBack] : [])].filter(x => x !== undefined);
@@ -127,10 +128,16 @@ function verify(parsed, views) {
                 id: randomUUID(),
                 text,
                 category,
+                views: [...new Set(claim.views.filter(v => Object.hasOwn(views, v) && (claim.source !== "image_text" || v.startsWith("packaging"))))],
                 source: claim.source
             }];
     });
-    const unique = [...new Map(candidates.map(c => [c.text, c])).values()];
+    const merged = new Map();
+    for (const c of candidates) {
+        const old = merged.get(c.text);
+        merged.set(c.text, { ...(old?.source === "image_text" ? old : c), views: [...new Set([...(old?.views ?? []), ...(c.views ?? [])])] });
+    }
+    const unique = [...merged.values()];
     const excluded = [];
     for (const group of groups) {
         const affected = unique.filter(c => group.some(re => re.test(c.text)));

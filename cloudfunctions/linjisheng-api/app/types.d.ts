@@ -10,6 +10,7 @@ export type ProductImages = Partial<ThreeViews> & {
 };
 export type VisibleCategory = "shape" | "color" | "layout" | "surface" | "feature";
 export type VisibleClaim = {
+    views?: string[];
     id: string;
     text: string;
     category: VisibleCategory;
